@@ -1,5 +1,7 @@
 # Threat model
 
+La redacción de candidaturas recibe texto externo de las ofertas y de las notas de cultura. El adaptador pasa esos textos como datos al modelo, carece de herramientas de ejecución y rechaza redirecciones HTTP. Guarda la respuesta como Markdown en `output/`, ignorado por Git. La persona revisa posibles afirmaciones sin respaldo antes de usarla.
+
 Fecha: 2026-12-01 · Revisión: 2026-12-04.
 
 ## Activos

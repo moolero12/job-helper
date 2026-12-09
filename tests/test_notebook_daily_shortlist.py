@@ -335,11 +335,13 @@ def test_notebook_no_importa_capas_internas() -> None:
 
 
 def test_notebook_tiene_las_celdas_previstas() -> None:
-    """Orden: preparación, login, ejecución, resultados y solución de problemas."""
+    """Orden: preparación, login, ejecución, resultados y candidatura."""
     cells = _load_notebook()["cells"]
 
     assert [cell["cell_type"] for cell in cells] == [
         "markdown",
+        "markdown",
+        "code",
         "markdown",
         "code",
         "markdown",

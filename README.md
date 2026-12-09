@@ -84,18 +84,33 @@ El notebook `notebooks/daily_shortlist.ipynb` es la forma normal de listar las c
 uv run jupyter lab
 ```
 
-Abre `notebooks/daily_shortlist.ipynb` y ejecuta las celdas en orden, de arriba abajo. El notebook está dividido en cuatro pasos:
+Abre `notebooks/daily_shortlist.ipynb` y ejecuta las celdas en orden, de arriba abajo. El notebook está dividido en cinco pasos:
 
 1. **Preparar el entorno.** La celda comprueba que existen `profile.md` y `criteria.yaml` en la raíz; si falta alguno, lo nombra.
 2. **Primer login de LinkedIn**, solo si no hay sesión guardada. La celda llama a `bootstrap.first_login()`, que abre Chrome con el perfil dedicado, imprime un aviso y no termina hasta que cierres el navegador. Busca la ventana —puede estar detrás de Jupyter o en otro espacio—, ve a `linkedin.com`, inicia sesión y cierra Chrome por completo. Esa celda solo deja la cookie de sesión en el perfil: no borra la shortlist ni escribe datos.
 3. **Listar las ofertas.** Antes, abre Chrome con el script `open_chrome` (ver «Chrome y sesión de LinkedIn») y no lo cierres mientras usas el listado. La celda llama a `list_daily_shortlist`, de `job_helper.bootstrap`, que valida la configuración de la API de OpenCode, se conecta al Chrome abierto en un hilo propio —Jupyter tiene un loop de asyncio donde la API síncrona de Playwright no arranca— y corta la conexión al terminar, también si falla. La conexión no termina Chrome. Si LinkedIn pide verificación, detecta actividad inusual o cierra la sesión, Chrome queda abierto en la página de riesgo hasta que la persona lo cierra (ver «Freno de riesgo y log de ejecuciones»). Puede tardar varios minutos.
 4. **Ver el resultado.** La celda muestra las ofertas con sus seis subpuntuaciones, su total y sus señales de confianza, o un mensaje si ninguna supera el umbral.
+5. **Preparar la candidatura**, cuando hayas elegido una oferta. El paso siguiente detalla cómo generar el CV y la carta.
 
 Los errores conocidos se muestran con su mensaje; los técnicos, con un texto genérico y sin trazas. La sección final «Solución de problemas» del notebook recoge la verificación de LinkedIn, la actividad inusual, la sesión cerrada, el campo obligatorio `preferences.desired_seniority` de `criteria.yaml`, los ficheros ausentes, el error técnico, `data/run-block` y los avisos de Qdrant y TensorFlow Lite.
 
 El notebook se guarda sin salidas, para que los títulos, las empresas y las URLs de las ofertas no entren en git. Ruff lo revisa y lo formatea; import-linter no lo analiza.
 
 La prueba de sesión cerrada puede dejar `data/run-block`. Mientras ese fichero exista, ninguna ejecución arranca. Para quitarlo, bórralo a mano, como se describe en «Freno de riesgo y log de ejecuciones».
+
+### CV adaptado y carta de presentación
+
+1. Guarda tu CV original como `data/cv.md` en Markdown UTF-8. Configura `OPENCODE_CHAT_MODEL` en el `.env` con el identificador de un modelo compatible con Chat Completions en tu `OPENCODE_BASE_URL`. El cliente añade `/chat/completions` a esa URL y usa la clave de OpenCode que ya emplea el proyecto. [Documentación de la API de OpenCode](https://opencode.ai/docs/console/api/inference/)
+2. En el paso 5 del notebook, pon el número que muestra la oferta en el paso 4 y ejecuta con `documento = "cv"`. Abre `output/candidaturas/<id>/cv-adaptado.md` y revisa y corrige el borrador.
+3. Mantén seleccionada la misma oferta y ejecuta con `documento = "carta"`. La carta lee la versión guardada del CV adaptado y la descripción de la oferta. Para incorporar valores o prácticas descritos en la web de empleo de la empresa, copia esa información a `data/cultura-empresa.md` y activa `usar_notas_de_cultura`. Si las fuentes no describen la cultura, la carta se centra en el puesto y en ejemplos del CV.
+
+También puedes usar una oferta seleccionada a mano. Ejecuta el paso 1, guarda `data/oferta.json` en UTF-8 con los campos `title`, `company` y `description`, y activa `usar_oferta_local` en el paso 5. Esta vía funciona con el texto que copies de la oferta y prescinde de Chrome y Qdrant. Mantén el mismo fichero entre el CV y la carta.
+
+La carta queda en `output/candidaturas/<id>/carta-presentacion.md`. Volver a generar un documento reemplaza el borrador del mismo tipo para esa oferta. El CV original y los borradores quedan en carpetas ignoradas por Git. Cada generación envía a OpenCode el CV que corresponda, el título, la empresa y la descripción, más las notas si se activan al redactar la carta. Revisa los borradores antes de usarlos.
+
+### Delivery workflow
+
+`apm install --frozen` instala la versión fijada de delivery-workflow para Codex y OpenCode. `apm audit --ci` comprueba la instalación. El proyecto usa el modo simple con la rama `staging`. Los comandos del flujo que operan en GitHub leen `GITHUB_TOKEN` del `.env` local. [Guía de delivery-workflow v3.3.0](https://github.com/venturars/delivery-workflow/tree/v3.3.0#instalaci%C3%B3n)
 
 ## Shortlist diaria
 

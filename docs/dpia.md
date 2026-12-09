@@ -1,5 +1,7 @@
 # Evaluación de impacto en la protección de datos (DPIA)
 
+La generación de candidaturas añade un tratamiento pendiente de revisión por la persona responsable. Al elegir una oferta y ejecutar la generación, se envía al chat de OpenCode el CV original o adaptado, el título, la empresa, la descripción y, si se aportan para la carta, las notas de cultura. Los borradores se guardan en local dentro de `output/candidaturas/` hasta su borrado manual. La verificación del encargo sigue pendiente antes de usar datos reales.
+
 Reglamento (UE) 2016/679, art. 35. Fecha: 2026-12-01 · Revisión: 2026-12-03.
 
 ## Datos del proyecto

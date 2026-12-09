@@ -8,6 +8,8 @@ Ayuda personal de búsqueda de empleo que recolecta y filtra ofertas de LinkedIn
 
 Entra: una persona en su Mac; ofertas de LinkedIn; perfil local; criterios locales; sesión de Chrome dedicada, abierta a mano con un script; escritura en la caja de búsqueda y en la caja de ubicación del filtro de LinkedIn, y clics en los filtros de ubicación y fecha; filtros y puntuación deterministas; shortlist diaria; memoria semántica con Mem0 y Qdrant local; la API de OpenCode para los embeddings, declarada en «Datos personales»; documentación local; agentes del repositorio. Queda fuera: login automatizado, clics en resultados de LinkedIn, escritura en cualquier otro campo de LinkedIn, decisiones sobre personas, perfilado de personas, servicio remoto, datos de menores y cualquier servicio de IA distinto de la API de OpenCode.
 
+La persona puede elegir una oferta de la shortlist y pedir a OpenCode un borrador de CV adaptado o una carta a partir del CV revisado. Los borradores se editan en local. La carta vincula el perfil con las formas de trabajo o los valores que aparezcan en la oferta o en las notas de la persona.
+
 ## Principios
 
 - El dominio no hace entrada ni salida.
@@ -20,6 +22,8 @@ Entra: una persona en su Mac; ofertas de LinkedIn; perfil local; criterios local
 - Riesgo aceptado: escribir en las cajas de LinkedIn y hacer clic en sus filtros puede contar como automatización que sus condiciones de uso no permiten. La persona usuaria conoce ese riesgo y lo acepta; no hay consulta legal sobre él.
 
 ## Datos personales
+
+Al generar una candidatura, el chat de OpenCode recibe el CV original o adaptado, el título, la empresa y la descripción de la oferta elegida, y las notas de cultura si la persona las aporta para la carta. El campo `hiring_contact` queda fuera. Los borradores se conservan en `output/candidaturas/` hasta que la persona los borra.
 
 - **Rol en el tratamiento:** responsable
 - **Interesados:** la persona que configura y usa el proyecto y las personas de terceros que aparecen en las ofertas leídas: reclutadores y equipos de contratación. Las ofertas públicas que mencionan personas sí se tratan como datos personales de terceros: su carácter profesional y su publicidad no excluyen el tratamiento (consulta legal respondida el 2026-12-02). No se tratan datos de menores de 14 años.

@@ -34,6 +34,7 @@ class ScoredOffer(DomainModel):
     company_trust_signals: tuple[CompanyTrustSignal, ...]
     company_size: tuple[int, int] | None
     fit: FitScore
+    description: str | None = None
 
 
 class Shortlist(DomainModel):

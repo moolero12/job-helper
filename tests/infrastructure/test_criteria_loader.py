@@ -43,7 +43,7 @@ def _assert_load_error(
     *,
     path: Path,
     field: str,
-    cause_type: type[BaseException] | None,
+    cause_type: type[BaseException] | tuple[type[BaseException], ...] | None,
     forbidden: tuple[str, ...] = (),
     required_in_message: tuple[str, ...] = (),
 ) -> None:
@@ -189,7 +189,8 @@ def test_rubric_weights_surface_domain_error(tmp_path: Path) -> None:
             "directorio",
             lambda root: (root / "carpeta").mkdir() or root / "carpeta",
             False,
-            IsADirectoryError,
+            # Windows devuelve PermissionError al intentar leer un directorio.
+            (IsADirectoryError, PermissionError),
             (),
         ),
         (
@@ -245,7 +246,7 @@ def test_file_failure(
     case_id: str,
     setup: Callable[[Path], Path],
     call_default: bool,
-    cause_type: type[BaseException] | None,
+    cause_type: type[BaseException] | tuple[type[BaseException], ...] | None,
     forbidden: tuple[str, ...],
 ) -> None:
     if call_default:

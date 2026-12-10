@@ -9,6 +9,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from job_helper.infrastructure.ai.semantic_memory import AiSettings
 
+_DOCUMENT_TIMEOUT_SECONDS = 600
+
 
 class ApplicationChatError(Exception):
     """Error del proveedor que se puede mostrar sin exponer los datos enviados."""
@@ -44,13 +46,21 @@ class OpenCodeApplicationChat:
                     "Content-Type": "application/json",
                 },
             )
-            with build_opener(_NoRedirect()).open(request, timeout=120) as response:
+            # Un CV completo tarda varios minutos cuando Ollama usa parte de la CPU.
+            with build_opener(_NoRedirect()).open(
+                request, timeout=_DOCUMENT_TIMEOUT_SECONDS
+            ) as response:
                 completion = json.load(response)
             choice = completion["choices"][0]
             content = choice["message"]["content"]
             if choice["finish_reason"] == "stop" and isinstance(content, str):
                 if content.strip():
                     return content.strip()
+        except TimeoutError:
+            raise ApplicationChatError(
+                "El modelo local tardó demasiado en redactar. Comprueba que Ollama "
+                "sigue activo y vuelve a intentarlo."
+            ) from None
         except (HTTPException, OSError, ValueError, KeyError, IndexError, TypeError):
             raise ApplicationChatError(
                 "OpenCode no pudo completar la solicitud. Revisa la URL, la clave "

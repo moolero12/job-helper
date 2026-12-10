@@ -10,6 +10,7 @@ from job_helper.bootstrap import ApplicationDocumentError, generate_application_
 from job_helper.domain.fit_score import FitScore
 from job_helper.domain.shortlist import ScoredOffer, Shortlist
 from job_helper.infrastructure.ai import application_chat
+from job_helper.infrastructure.ai.semantic_memory import AiSettings
 
 
 @pytest.fixture
@@ -117,6 +118,22 @@ def _chat_response(text: str) -> io.BytesIO:
             {"choices": [{"finish_reason": "stop", "message": {"content": text}}]}
         ).encode("utf-8")
     )
+
+
+def test_document_timeout_reports_slow_model_without_exposing_source(monkeypatch):
+    opener = Mock()
+    opener.open.side_effect = TimeoutError("CV privado")
+    monkeypatch.setattr(application_chat, "build_opener", lambda *_: opener)
+    chat = application_chat.OpenCodeApplicationChat(
+        AiSettings(base_url="http://127.0.0.1:11434/v1", api_key="local")
+    )
+
+    with pytest.raises(application_chat.ApplicationChatError) as error:
+        chat.complete("Redacta el CV.", "CV privado")
+
+    assert "tardó demasiado" in str(error.value)
+    assert "CV privado" not in str(error.value)
+    assert opener.open.call_args.kwargs["timeout"] == 600
 
 
 def _source_data(request):

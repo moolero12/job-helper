@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, Final
 from urllib.parse import parse_qs, urlsplit
 
+from job_helper.application.progress import OfferOpenedCallback, ProgressCallback
 from job_helper.application.run_brake import RunBrake
 from job_helper.domain.criteria import Criteria
 from job_helper.domain.deduplication import deduplicate_offers
@@ -92,6 +93,7 @@ class LinkedInJobSearch:
         scroll_pixels: int = 800,
         wait_until: str = _DEFAULT_WAIT_UNTIL,
         timeout_ms: int = _DEFAULT_TIMEOUT_MS,
+        progress: ProgressCallback | None = None,
     ) -> None:
         self._page = page
         self._sleeper = sleeper
@@ -99,6 +101,7 @@ class LinkedInJobSearch:
         self._scroll_pixels = scroll_pixels
         self._wait_until = wait_until
         self._timeout_ms = timeout_ms
+        self._progress = progress
 
     def _observe(self, brake: RunBrake) -> None:
         """Comprueba el freno con la URL, el título y los frames visibles de desafío.
@@ -153,7 +156,7 @@ class LinkedInJobSearch:
         self._run_search(steps)
 
         self._page.wait_for_load_state(self._wait_until, timeout=self._timeout_ms)
-        text = self._page.content()
+        first_text = self._page.content()
         self._observe(brake)
 
         for _ in range(self._scroll_steps):
@@ -162,8 +165,10 @@ class LinkedInJobSearch:
 
         self._page.wait_for_load_state(self._wait_until, timeout=self._timeout_ms)
         self._observe(brake)
+        # Algunas tarjetas aparecen solo después del desplazamiento.
+        text = self._page.content()
         self._sleeper(reading_delay(text))
-        cards = extract_job_cards(text)
+        cards = extract_job_cards(first_text + text)
         if not cards:
             # Espera la estabilización: tras aplicar la fecha hay 0 tarjetas
             # durante 10 a 15 s, mientras LinkedIn muestra el aviso de actualización.
@@ -291,6 +296,7 @@ class LinkedInJobSearch:
         seen_ids: frozenset[str],
         brake: RunBrake,
         budget: VolumeBudget,
+        on_opened: OfferOpenedCallback | None = None,
     ) -> tuple[tuple[JobOffer, ...], VolumeBudget]:
         """Abre el detalle de las tarjetas aptas y devuelve ofertas y presupuesto.
 
@@ -302,14 +308,19 @@ class LinkedInJobSearch:
         """
         effective_budget = _clamped_budget(budget)
         cards: list[JobOffer] = []
+        steps = tuple(steps)
+        search_total = min(len(steps), effective_budget.max_searches)
+        self._report_progress("Búsquedas", 0, search_total)
 
         for step in steps:
             if effective_budget.search_limit_reached():
                 break
             cards.extend(self.collect_cards(step, brake=brake))
             effective_budget = effective_budget.record_search()
+            self._report_progress("Búsquedas", effective_budget.searches, search_total)
 
         emitted: list[JobOffer] = []
+        self._report_progress("Ofertas abiertas", 0, effective_budget.max_offers_opened)
         for candidate in deduplicate_offers(cards, seen_ids):
             if effective_budget.offer_limit_reached():
                 break
@@ -317,11 +328,24 @@ class LinkedInJobSearch:
                 continue
             offer = self.open_offer(candidate, brake=brake)
             effective_budget = effective_budget.record_offer_opened()
-            if exclude_offer(offer, criteria).discarded:
+            self._report_progress(
+                "Ofertas abiertas",
+                effective_budget.offers_opened,
+                effective_budget.max_offers_opened,
+            )
+            discarded = exclude_offer(offer, criteria).discarded
+            if on_opened is not None:
+                # La vista previa cuenta aperturas reales, incluso las descartadas.
+                on_opened(None if discarded else offer, effective_budget.offers_opened)
+            if discarded:
                 continue
             emitted.append(offer)
 
         return tuple(emitted), effective_budget
+
+    def _report_progress(self, stage: str, done: int, total: int) -> None:
+        if self._progress is not None:
+            self._progress(stage, done, total)
 
 
 def _frame_is_visible(frame: Any) -> bool:

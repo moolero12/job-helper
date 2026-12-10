@@ -22,6 +22,9 @@ import job_helper
 from job_helper.application.semantic_memory import OfferMemory, SemanticMemory
 from job_helper.infrastructure.ai.semantic_memory import (
     EMBEDDING_MODEL,
+    LOCAL_COLLECTION_NAME,
+    LOCAL_EMBEDDING_DIMS,
+    LOCAL_EMBEDDING_MODEL,
     OFFERS_USER_ID,
     PROFILE_USER_ID,
     AiSettings,
@@ -342,6 +345,28 @@ def test_models_and_qdrant_url_are_passed_to_mem0(
     assert config["embedder"]["config"]["openai_base_url"] == FAKE_BASE_URL
     assert config["vector_store"]["provider"] == "qdrant"
     assert config["vector_store"]["config"]["url"] == "http://127.0.0.1:6399"
+
+
+def test_ollama_local_uses_installed_model_dimensions_and_separate_collection(
+    tmp_path: Path, capturing_mem0: dict[str, Any]
+) -> None:
+    settings = AiSettings.from_env(
+        {
+            "OPENCODE_BASE_URL": "http://127.0.0.1:11434/v1",
+            "OPENCODE_API_KEY": FAKE_KEY,
+            "OPENCODE_CHAT_MODEL": "llama3.2:latest",
+        }
+    )
+
+    build_mem0_memory(settings, data_dir=tmp_path)
+
+    config = capturing_mem0["config"]
+    assert config["embedder"]["config"]["model"] == LOCAL_EMBEDDING_MODEL
+    assert "embedding_dims" not in config["embedder"]["config"]
+    assert (
+        config["vector_store"]["config"]["embedding_model_dims"] == LOCAL_EMBEDDING_DIMS
+    )
+    assert config["vector_store"]["config"]["collection_name"] == LOCAL_COLLECTION_NAME
 
 
 def test_config_de_mem0_queda_bajo_data_dir(

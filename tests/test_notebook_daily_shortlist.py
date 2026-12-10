@@ -13,6 +13,7 @@ import importlib
 import json
 import sys
 import types
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,40 @@ class FakeBootstrap:
         self.error: BaseException | None = None
         self.first_login_calls: list[object] = []
         self.first_login_error: BaseException | None = None
+        self.progress_labels: list[str] = []
+        self.job: Any = None
+        self.application_calls: list[dict[str, Any]] = []
+
+    def NotebookProgress(self, label: str):  # noqa: N802 - API simulada del notebook
+        self.progress_labels.append(label)
+        return types.SimpleNamespace(update=lambda *_: None, finish=lambda **_: None)
+
+    def start_daily_shortlist(self, **kwargs: Any):
+        self.calls.append(kwargs)
+        if self.job is not None:
+            return self.job
+        error = self.error
+        message = (
+            error.message
+            if isinstance(error, real_bootstrap.DailyShortlistError)
+            else GENERIC_MESSAGE
+            if error is not None
+            else None
+        )
+        state = types.SimpleNamespace(
+            shortlist=None if message else self.result,
+            opened=5,
+            complete=True,
+            error=message,
+        )
+        return types.SimpleNamespace(snapshot=lambda: state)
+
+    def notebook_progress(self, label: str):
+        self.progress_labels.append(label)
+        return nullcontext(types.SimpleNamespace(update=lambda *_: None))
+
+    def generate_application_document(self, **kwargs: Any) -> None:
+        self.application_calls.append(kwargs)
 
     def list_daily_shortlist(self, **kwargs: Any) -> Shortlist:
         self.calls.append(kwargs)
@@ -103,6 +138,11 @@ class FakeBootstrap:
         module = types.ModuleType("job_helper.bootstrap")
         module.list_daily_shortlist = self.list_daily_shortlist  # type: ignore[attr-defined]
         module.first_login = self.first_login  # type: ignore[attr-defined]
+        module.notebook_progress = self.notebook_progress  # type: ignore[attr-defined]
+        module.NotebookProgress = self.NotebookProgress  # type: ignore[attr-defined]
+        module.start_daily_shortlist = self.start_daily_shortlist  # type: ignore[attr-defined]
+        module.generate_application_document = self.generate_application_document  # type: ignore[attr-defined]
+        module.ApplicationDocumentError = Exception  # type: ignore[attr-defined]
         module.DailyShortlistError = real_bootstrap.DailyShortlistError  # type: ignore[attr-defined]
         return module
 
@@ -163,6 +203,7 @@ def test_muestra_hasta_cinco_ofertas_con_subpuntuaciones(
     _, out = _validate_and_run(capsys=capsys)
 
     assert len(fake_bootstrap.calls) == 1
+    assert fake_bootstrap.progress_labels == ["Paso 3 · Buscar ofertas"]
     for position in range(1, 6):
         assert f"{position}. Oferta {position} — Empresa {position}" in out
     assert out.count("Total:") == 5
@@ -172,6 +213,36 @@ def test_muestra_hasta_cinco_ofertas_con_subpuntuaciones(
     assert "URL: https://www.linkedin.test/jobs/1" in out
     assert out.index("Oferta 1 ") < out.index("Oferta 5 ")
     assert "Traceback" not in out
+
+
+def test_paso_4_espera_cinco_aperturas_y_paso_5_usa_la_lista_mostrada(
+    project: Path,
+    fake_bootstrap: FakeBootstrap,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first = Shortlist(offers=(_offer(1, 80), _offer(2, 70)))
+    later = Shortlist(offers=(_offer(3, 90), _offer(1, 80)))
+    state = types.SimpleNamespace(shortlist=None, opened=4, complete=False, error=None)
+    fake_bootstrap.job = types.SimpleNamespace(snapshot=lambda: state)
+
+    namespace, out = _validate_and_run(capsys=capsys)
+    assert "Ofertas abiertas: 4" in out
+    assert namespace["shortlist"] is None
+
+    state.shortlist = first
+    state.opened = 5
+    namespace, out = _run_cells(3, capsys=capsys, namespace=namespace)
+    assert "Provisional:" in out
+    assert namespace["shortlist"] is first
+
+    state.shortlist = later
+    _run_cells(4, capsys=capsys, namespace=namespace)
+    assert fake_bootstrap.application_calls[0]["shortlist"] is first
+    assert fake_bootstrap.application_calls[0]["offer_number"] == 1
+
+    namespace, out = _run_cells(3, capsys=capsys, namespace=namespace)
+    assert namespace["shortlist"] is later
+    assert "Oferta 3" in out
 
 
 def test_sesion_cerrada_muestra_mensaje_sin_traza(
@@ -190,7 +261,7 @@ def test_sesion_cerrada_muestra_mensaje_sin_traza(
 
     _, out = _validate_and_run(capsys=capsys)
 
-    assert out.strip() == message
+    assert message in out
     assert "Traceback" not in out
     assert "BrowserSessionError" not in out
 
@@ -236,7 +307,7 @@ def test_error_tecnico_no_muestra_detalles(
 
     _, out = _validate_and_run(capsys=capsys)
 
-    assert out.strip() == GENERIC_MESSAGE
+    assert GENERIC_MESSAGE in out
     assert SECRET not in out
     assert "Traceback" not in out
     assert "RuntimeError" not in out
@@ -252,7 +323,7 @@ def test_shortlist_vacia_avisa_sin_error(
 
     _, out = _validate_and_run(capsys=capsys)
 
-    assert out.strip() == "No hay ofertas que superen el umbral de encaje."
+    assert "No hay ofertas que superen el umbral de encaje." in out
     assert "Traceback" not in out
     assert "error" not in out.lower()
 
@@ -352,9 +423,10 @@ def test_notebook_tiene_las_celdas_previstas() -> None:
         "code",
         "markdown",
     ]
-    assert "list_daily_shortlist(" in _source(cells[6])
-    assert _source(cells[6]).count("list_daily_shortlist(") == 1
+    assert "start_daily_shortlist(" in _source(cells[6])
+    assert _source(cells[6]).count("start_daily_shortlist(") == 1
     assert _source(cells[4]).count("bootstrap.first_login()") == 1
+    assert 'bootstrap.notebook_progress("Paso 5' in _source(cells[10])
 
 
 def test_notebook_documenta_los_pasos_del_login_y_los_errores() -> None:

@@ -9,6 +9,7 @@ from job_helper.application.criteria_source import CriteriaSource
 from job_helper.application.offer_source import OfferSource
 from job_helper.application.offer_state_store import OfferStateStore
 from job_helper.application.profile_source import ProfileSource
+from job_helper.application.progress import ProgressCallback, SnapshotCallback
 from job_helper.application.run_brake import RunBrake
 from job_helper.application.semantic_memory import OfferMemory, SemanticMemory
 from job_helper.domain.criteria import Criteria
@@ -26,6 +27,9 @@ class BuildDailyShortlistCommand:
     """Sin campos: la ejecución depende solo de los puertos y de los criterios."""
 
 
+EARLY_RESULTS_AFTER_OPENED = 5
+
+
 def build_daily_shortlist(
     *,
     profile: ProfileSource,
@@ -34,6 +38,8 @@ def build_daily_shortlist(
     states: OfferStateStore,
     memory: SemanticMemory,
     new_brake: Callable[[], RunBrake],
+    progress: ProgressCallback | None = None,
+    on_snapshot: SnapshotCallback | None = None,
 ) -> Callable[[BuildDailyShortlistCommand], Shortlist]:
     def execute(command: BuildDailyShortlistCommand) -> Shortlist:
         loaded_criteria = criteria.load()
@@ -46,19 +52,40 @@ def build_daily_shortlist(
         seen_ids = states.load_known_ids()
         budget = volume_budget(loaded_criteria.limits)
 
+        terms = parse_profile_terms(profile_text)
+        preview_scores: list[ScoredOffer] = []
+
+        def opened(offer: JobOffer | None, count: int) -> None:
+            if offer is not None:
+                preview_scores.append(_score(offer, terms, loaded_criteria))
+            if on_snapshot is not None and count >= EARLY_RESULTS_AFTER_OPENED:
+                # Cada vista previa es inmutable y mantiene el orden que ve la persona.
+                on_snapshot(
+                    select_shortlist(preview_scores, loaded_criteria.limits), count
+                )
+
         collected, _ = offers.collect_offers(
             steps,
             criteria=loaded_criteria,
             seen_ids=seen_ids,
             brake=brake,
             budget=budget,
+            on_opened=opened if on_snapshot is not None else None,
         )
 
-        terms = parse_profile_terms(profile_text)
-        scored = tuple(_score(offer, terms, loaded_criteria) for offer in collected)
+        scored = (
+            tuple(preview_scores)
+            if on_snapshot is not None
+            else tuple(_score(offer, terms, loaded_criteria) for offer in collected)
+        )
 
+        memory_total = len(collected) + 1
+        if progress is not None:
+            progress("Guardando memoria", 0, memory_total)
         memory.remember_profile(profile_text)
-        for offer, entry in zip(collected, scored, strict=True):
+        if progress is not None:
+            progress("Guardando memoria", 1, memory_total)
+        for index, (offer, entry) in enumerate(zip(collected, scored, strict=True), 2):
             memory.remember_offer(
                 OfferMemory(
                     linkedin_id=offer.linkedin_id,
@@ -70,6 +97,8 @@ def build_daily_shortlist(
                 )
             )
             states.mark_state(offer.linkedin_id, OfferState.VISTO)
+            if progress is not None:
+                progress("Guardando memoria", index, memory_total)
 
         brake.finish(result="completed")
         return select_shortlist(scored, loaded_criteria.limits)

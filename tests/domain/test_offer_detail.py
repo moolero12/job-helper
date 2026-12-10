@@ -79,6 +79,33 @@ def test_detail_without_team_block_leaves_hiring_contact_none() -> None:
     assert detail.hiring_contact is None
 
 
+def test_detail_uses_current_linkedin_about_job_heading() -> None:
+    html = """<main>
+      <h2>Acerca del empleo</h2>
+      <p>Desarrollar APIs con PHP y Laravel.</p>
+      <h2>Acerca de la empresa</h2>
+      <p>Texto ajeno a la oferta.</p>
+    </main>"""
+
+    detail = extract_offer_detail(html)
+
+    assert detail.description == "Desarrollar APIs con PHP y Laravel."
+    assert "Texto ajeno" not in detail.description
+
+
+def test_about_job_stops_before_page_language_selector() -> None:
+    html = """<main><div>
+      <div><h2>Acerca del empleo</h2></div>
+      <div><p>Desarrollar APIs con PHP y Laravel.</p></div>
+      <hr>
+      <p>French German Italian Portuguese</p>
+    </div></main>"""
+
+    detail = extract_offer_detail(html)
+
+    assert detail.description == "Desarrollar APIs con PHP y Laravel."
+
+
 # CB-01: sin encabezado «Descripción», o sin texto visible bajo él → None
 
 

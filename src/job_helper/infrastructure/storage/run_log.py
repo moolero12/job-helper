@@ -37,7 +37,8 @@ class JsonRunLog:
             "notices": list(entry.notices),
             "result": entry.result,
         }
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        # Windows no expone O_NOFOLLOW; conserva la protección donde existe.
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(self._path, flags, 0o600)
         with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
             json.dump(payload, stream, ensure_ascii=False)

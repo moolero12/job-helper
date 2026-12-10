@@ -1,10 +1,12 @@
 """Extracción pura de tarjetas mínimas de ofertas desde el HTML de LinkedIn.
 
-Dominio sin entrada ni salida; solo biblioteca estándar. Una tarjeta es un
-elemento `li`, `article`, `div` o `section` que contiene un enlace
-`/jobs/view/<id>`, no anidado en otra tarjeta; se usa la más interna. Se
-prefiere enlace + texto visible a CSS frágil; se ignora `script`/`style`/
-`noscript`, `aria-hidden`, `hidden`, `display:none` y `type=hidden`. Se
+Dominio sin entrada ni salida; solo biblioteca estándar. Una tarjeta antigua es
+un elemento `li`, `article`, `div` o `section` que contiene un enlace
+`/jobs/view/<id>`; se usa la más interna. Las tarjetas actuales son botones con
+`componentkey=job-card-component-ref-<id>`, sin enlace. No depende de clases CSS.
+Se ignora `script`/`style`/`noscript`, `hidden`, `display:none` y `type=hidden`.
+En las tarjetas antiguas también se ignora `aria-hidden`; en los botones actuales
+puede contener el texto visible. Se
 recogen solo los campos mínimos (`linkedin_id`, `title`, `company`,
 `location`); `modality` es `unknown`. No se importa Playwright.
 """
@@ -23,6 +25,7 @@ from job_helper.domain.modality import Modality
 LINKEDIN_JOBS_VIEW_URL: Final = "https://www.linkedin.com/jobs/view/"
 
 _VIEW_PATH_RE: Final = re.compile(r"/jobs/view/(?P<id>[^/?#\s]+)")
+_BUTTON_KEY_RE: Final = re.compile(r"^job-card-component-ref-(?P<id>\d+)$")
 _SCHEME_RE: Final = re.compile(r"^(?P<scheme>[a-zA-Z][a-zA-Z0-9+.\-]*):")
 _ALLOWED_SCHEMES: Final = frozenset({"http", "https"})
 _WHITESPACE_RE: Final = re.compile(r"\s+")
@@ -141,10 +144,11 @@ def extract_job_cards(html: str) -> tuple[JobOffer, ...]:
     enlace `/jobs/view/<id>`, si no hay, primera línea de la tarjeta),
     `company` (primera línea visible fuera de enlace distinta del título; `""`
     si no hay), `location` (siguiente línea visible fuera de enlace distinta de
-    título y empresa; `None` si no hay), `modality=unknown`, URL canónica. Sin
-    id→tarjeta descartada. Texto visible en orden del DOM, espacios colapsados,
-    vacíos ignorados. `deduplicate_offers` con `seen_ids` vacío; no muta; página
-    sin resultados→`()`. Sin E/S.
+    título y empresa; `None` si no hay), `modality=unknown`, URL canónica.
+    En los botones actuales, las tres primeras líneas son título, empresa y
+    ubicación. Sin id→tarjeta descartada. Texto visible en orden del DOM,
+    espacios colapsados, vacíos ignorados. `deduplicate_offers` con `seen_ids`
+    vacío; no muta; página sin resultados→`()`. Sin E/S.
     """
     builder = _TreeBuilder()
     builder.feed(html or "")
@@ -266,14 +270,14 @@ class _LineSink:
         self._active = False
 
 
-def _is_hidden(node: _Node) -> bool:
+def _is_hidden(node: _Node, *, show_aria_hidden: bool = False) -> bool:
     if node.tag in _HIDDEN_TAGS:
         return True
     attrs = node.attrs
     if "hidden" in attrs:
         return True
     aria_hidden = (attrs.get("aria-hidden") or "").strip().lower()
-    if "aria-hidden" in attrs and aria_hidden != "false":
+    if not show_aria_hidden and "aria-hidden" in attrs and aria_hidden != "false":
         return True
     if (attrs.get("type") or "").lower() == "hidden":
         return True
@@ -305,6 +309,14 @@ def _view_id_of_anchor(node: _Node) -> str | None:
     return linkedin_id_from_url(node.attrs.get("href"))
 
 
+def _view_id_of_button(node: _Node) -> str | None:
+    """Lee el ID de las tarjetas actuales de LinkedIn sin enlace HTML."""
+    if node.tag != "div" or node.attrs.get("role") != "button":
+        return None
+    match = _BUTTON_KEY_RE.fullmatch(node.attrs.get("componentkey") or "")
+    return match.group("id") if match else None
+
+
 def _nearest_card(node: _Node) -> _Node | None:
     current = node.parent
     while current is not None and current.tag != "#root":
@@ -318,6 +330,10 @@ def _find_cards(root: _Node) -> list[_Node]:
     cards: list[_Node] = []
     seen: set[int] = set()
     for node in _walk(root):
+        if _view_id_of_button(node) is not None:
+            cards.append(node)
+            seen.add(id(node))
+            continue
         if _view_id_of_anchor(node) is None:
             continue
         card = _nearest_card(node)
@@ -330,6 +346,9 @@ def _find_cards(root: _Node) -> list[_Node]:
 
 
 def _first_view_id(card: _Node) -> str | None:
+    button_id = _view_id_of_button(card)
+    if button_id is not None:
+        return button_id
     for node in _walk(card):
         view_id = _view_id_of_anchor(node)
         if view_id is not None:
@@ -343,11 +362,12 @@ def _walk_lines(
     view_anchor_id: str,
     in_anchor: int,
     in_view_anchor: int,
+    show_aria_hidden: bool = False,
 ) -> None:
     if isinstance(node, _Text):
         sink.add(node.text, in_anchor > 0, in_view_anchor > 0)
         return
-    if _is_hidden(node):
+    if _is_hidden(node, show_aria_hidden=show_aria_hidden):
         return
     tag = node.tag
     is_anchor = tag == _ANCHOR_TAG
@@ -360,14 +380,23 @@ def _walk_lines(
         1 if is_anchor and _view_id_of_anchor(node) == view_anchor_id else 0
     )
     for child in node.children:
-        _walk_lines(child, sink, view_anchor_id, child_in_anchor, child_in_view_anchor)
+        _walk_lines(
+            child,
+            sink,
+            view_anchor_id,
+            child_in_anchor,
+            child_in_view_anchor,
+            show_aria_hidden,
+        )
     if is_block:
         sink.break_line()
 
 
-def _collect_lines(card: _Node, view_anchor_id: str) -> list[_Line]:
+def _collect_lines(
+    card: _Node, view_anchor_id: str, *, show_aria_hidden: bool = False
+) -> list[_Line]:
     sink = _LineSink()
-    _walk_lines(card, sink, view_anchor_id, 0, 0)
+    _walk_lines(card, sink, view_anchor_id, 0, 0, show_aria_hidden)
     sink.break_line()
     return sink.lines
 
@@ -376,7 +405,23 @@ def _card_to_offer(card: _Node) -> JobOffer | None:
     view_id = _first_view_id(card)
     if view_id is None:
         return None
-    lines = _collect_lines(card, view_id)
+    is_button = _view_id_of_button(card) is not None
+    lines = _collect_lines(card, view_id, show_aria_hidden=is_button)
+
+    if is_button:
+        # La tarjeta sin enlace expone título, empresa y ubicación en ese orden.
+        text_lines = [line.text for line in lines]
+        title = text_lines[0] if text_lines else ""
+        company = text_lines[1] if len(text_lines) > 1 else ""
+        location = text_lines[2] if len(text_lines) > 2 else None
+        return JobOffer(
+            linkedin_id=view_id,
+            title=title,
+            company=company,
+            modality=Modality.UNKNOWN,
+            url=jobs_view_url(view_id),
+            location=location,
+        )
 
     in_view = [line.text for line in lines if line.in_view_anchor]
     if in_view:

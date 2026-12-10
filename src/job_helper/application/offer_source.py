@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Protocol, runtime_checkable
 
+from job_helper.application.progress import OfferOpenedCallback
 from job_helper.application.run_brake import RunBrake
 from job_helper.domain.criteria import Criteria
 from job_helper.domain.job_offer import JobOffer
@@ -30,6 +31,7 @@ class OfferSource(Protocol):
         seen_ids: frozenset[str],
         brake: RunBrake,
         budget: VolumeBudget,
+        on_opened: OfferOpenedCallback | None = None,
     ) -> tuple[tuple[JobOffer, ...], VolumeBudget]:
         """Devuelve las ofertas abiertas que superaron el filtro, en orden
         del documento, y el presupuesto final."""

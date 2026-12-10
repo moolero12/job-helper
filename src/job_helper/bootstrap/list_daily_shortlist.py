@@ -18,6 +18,7 @@ from pathlib import Path
 
 from job_helper.application.browser_session import BrowserSessionError
 from job_helper.application.build_daily_shortlist import BuildDailyShortlistCommand
+from job_helper.application.progress import ProgressCallback, SnapshotCallback
 from job_helper.application.run_brake import RiskDetectedError, RunBlockedError
 from job_helper.bootstrap.daily_shortlist import build_daily_shortlist_service
 from job_helper.domain.shortlist import Shortlist
@@ -63,6 +64,8 @@ def list_daily_shortlist(
     profile_path: Path,
     criteria_path: Path,
     data_dir: Path,
+    progress: ProgressCallback | None = None,
+    on_snapshot: SnapshotCallback | None = None,
 ) -> Shortlist:
     """Ejecuta la shortlist diaria con Chrome y devuelve la lista de ofertas.
 
@@ -85,6 +88,8 @@ def list_daily_shortlist(
                 profile_path=profile_path,
                 criteria_path=criteria_path,
                 data_dir=data_dir,
+                progress=progress,
+                on_snapshot=on_snapshot,
             )
             return future.result()
     except RiskDetectedError as error:
@@ -101,6 +106,8 @@ def _run_with_chrome(
     profile_path: Path,
     criteria_path: Path,
     data_dir: Path,
+    progress: ProgressCallback | None = None,
+    on_snapshot: SnapshotCallback | None = None,
 ) -> Shortlist:
     """Conecta con Chrome, ejecuta el caso de uso y corta la sesión.
 
@@ -118,6 +125,8 @@ def _run_with_chrome(
             criteria_path=criteria_path,
             data_dir=data_dir,
             ai=ai,
+            progress=progress,
+            on_snapshot=on_snapshot,
         )
         return daily(BuildDailyShortlistCommand())
     except RiskDetectedError:

@@ -29,7 +29,9 @@ class _AnotherSource:
         seen_ids: object,
         brake: object,
         budget: object,
+        on_opened: object = None,
     ) -> tuple[tuple[object, ...], object]:
+        del urls, criteria, seen_ids, brake, on_opened
         return (), budget
 
 

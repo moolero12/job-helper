@@ -15,6 +15,7 @@ from job_helper.application.build_daily_shortlist import (
     BuildDailyShortlistCommand,
     build_daily_shortlist,
 )
+from job_helper.application.progress import ProgressCallback, SnapshotCallback
 from job_helper.application.run_brake import RunBrake, build_run_brake
 from job_helper.domain.shortlist import Shortlist
 from job_helper.infrastructure.ai.offer_state import SqliteOfferStateStore
@@ -38,6 +39,8 @@ def build_daily_shortlist_service(
     criteria_path: Path,
     data_dir: Path,
     ai: AiSettings,
+    progress: ProgressCallback | None = None,
+    on_snapshot: SnapshotCallback | None = None,
 ) -> Callable[[BuildDailyShortlistCommand], Shortlist]:
     """Devuelve el caso de uso `build_daily_shortlist` listo para ejecutarse.
 
@@ -58,11 +61,13 @@ def build_daily_shortlist_service(
     return build_daily_shortlist(
         profile=FileProfileSource(profile_path),
         criteria=FileCriteriaSource(criteria_path),
-        offers=LinkedInJobSearch(page),
+        offers=LinkedInJobSearch(page, progress=progress),
         states=SqliteOfferStateStore(root / "offer-state.sqlite"),
         memory=Mem0SemanticMemory(
             build_mem0_memory(ai, data_dir=root),
             history_db_path=root / MEM0_HISTORY_FILE,
         ),
         new_brake=new_brake,
+        progress=progress,
+        on_snapshot=on_snapshot,
     )

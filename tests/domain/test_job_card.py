@@ -161,6 +161,46 @@ def test_extract_job_cards_card_tags_and_title_inside_link() -> None:
     assert [o.location for o in offers] == [None, None, None, None]
 
 
+def test_extract_current_linkedin_button_cards_without_links() -> None:
+    html = """
+    <div role="button" componentkey="job-card-component-ref-4500809169">
+      <div componentkey="job-card-component-ref-4500809169">
+        <p><span aria-hidden="true">AI Builder</span></p>
+        <p><span aria-hidden="true">Empresa Ejemplo</span></p>
+        <p><span aria-hidden="true">Madrid y alrededores (Presencial)</span></p>
+        <p>Publicado hace 1 hora</p>
+      </div>
+    </div>
+    <div role="button" componentkey="job-card-component-ref-4500809170">
+      <p><span aria-hidden="true">Backend Developer</span></p>
+      <p>Otra Empresa</p><p>España (En remoto)</p>
+    </div>
+    """
+    offers = extract_job_cards(html)
+    assert [offer.linkedin_id for offer in offers] == ["4500809169", "4500809170"]
+    assert offers[0].title == "AI Builder"
+    assert offers[0].company == "Empresa Ejemplo"
+    assert offers[0].location == "Madrid y alrededores (Presencial)"
+    assert offers[0].url == "https://www.linkedin.com/jobs/view/4500809169"
+    assert offers[1].title == "Backend Developer"
+    assert offers[1].company == "Otra Empresa"
+    assert offers[1].location == "España (En remoto)"
+
+
+def test_current_card_precedes_selected_offer_link_with_same_id() -> None:
+    html = """
+    <div role="button" componentkey="job-card-component-ref-4500809169">
+      <p><span aria-hidden="true">AI Builder</span></p>
+      <p>Empresa Ejemplo</p><p>España (En remoto)</p>
+    </div>
+    <div><a href="/jobs/view/4500809169">Detalle abierto</a></div>
+    """
+    offers = extract_job_cards(html)
+    assert len(offers) == 1
+    assert offers[0].title == "AI Builder"
+    assert offers[0].company == "Empresa Ejemplo"
+
+
 def test_title_fallback_first_visible_line_when_anchor_has_no_text() -> None:
     html = (
         '<article><a href="/jobs/view/5"><img src="x.png" alt="foto"></a>'

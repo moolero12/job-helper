@@ -4,7 +4,7 @@ Fecha: 2026-12-01 · Revisión: 2026-12-04.
 
 ## Descripción del sistema
 
-Herramienta local en Python que se conecta por CDP al Chrome que la persona abre con el script `open_chrome`, recoge ofertas de LinkedIn, aplica filtros deterministas y puntúa cada oferta con seis subpuntuaciones, sin modelos. Genera una lista diaria de hasta cinco ofertas y guarda una memoria semántica con Mem0, que usa la API de OpenCode para los embeddings; Mem0 se llama sin inferencia. Se lista desde un notebook de Jupyter local o desde un script que usa la composición de `job_helper.bootstrap`. Se ejecuta en el Mac de la persona; Langfuse y el Qdrant de la memoria corren en local.
+Herramienta local en Python que se conecta por CDP al Chrome que la persona abre con el script `open_chrome`, recoge ofertas de LinkedIn, aplica filtros deterministas y puntúa cada oferta con seis subpuntuaciones, sin modelos. Genera una lista diaria de hasta cinco ofertas y guarda una memoria semántica con Mem0, que usa la API configurada o Ollama local para los embeddings; Mem0 se llama sin inferencia. Se lista desde un notebook de Jupyter local o desde un script que usa la composición de `job_helper.bootstrap`. Qdrant corre en local.
 
 No hay despliegue multiusuario ni servicio remoto: el sistema se ejecuta solo en el Mac de la persona que lo configura (`docs/CONSTITUTION.md`, «Alcance»).
 
@@ -16,9 +16,9 @@ No hay despliegue multiusuario ni servicio remoto: el sistema se ejecuta solo en
 
 ## Modelos y datos
 
-Modelos: los embeddings de la memoria usan la API de OpenCode y son `text-embedding-3-small`. `OPENCODE_CHAT_MODEL` sigue como variable de configuración, con `opencode-go/hy4-flash` por defecto; la memoria se llama sin inferencia. La puntuación no usa modelos. El modelo local de Ollama que estaba previsto no se integró.
+Modelos: los embeddings de la memoria usan `text-embedding-3-small` con la API remota de OpenCode. Si `OPENCODE_BASE_URL` apunta a Ollama local en el puerto 11434, usan `nomic-embed-text:latest` y una colección Qdrant separada de 768 dimensiones. `OPENCODE_CHAT_MODEL` sigue como variable de configuración, con `opencode-go/hy4-flash` por defecto; la memoria se llama sin inferencia. La puntuación no usa modelos.
 
-Datos: ofertas públicas de LinkedIn; el perfil local de la persona (`profile.md`, ignorado); el título y la descripción de cada oferta evaluada, que se envían a la API de OpenCode; el ID, la empresa, la URL y el total, como metadatos locales. El detalle de qué se guarda, dónde y durante cuánto tiempo está en el README, sección «Datos locales y borrado», y en `docs/dpia.md`. Langfuse v4.90.0 guarda trazas locales con retención de 30 días. No hay model-card ni data-card: no hay modelo propio ni dataset de entrenamiento.
+Datos: ofertas públicas de LinkedIn; el perfil local de la persona (`profile.md`, ignorado); el título y la descripción de cada oferta evaluada, que procesa Ollama local o la API remota configurada; el ID, la empresa, la URL y el total, como metadatos locales. El detalle de qué se guarda, dónde y durante cuánto tiempo está en el README, sección «Datos locales y borrado», y en `docs/dpia.md`. Langfuse v4.90.0 guarda trazas locales con retención de 30 días. No hay model-card ni data-card: no hay modelo propio ni dataset de entrenamiento.
 
 El contacto de contratación de las ofertas incluye datos personales de terceros; el tratamiento y el aviso están en `docs/dpia.md` y en el README.
 

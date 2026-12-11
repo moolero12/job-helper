@@ -739,14 +739,29 @@ def test_collect_cards_reads_page_html_once() -> None:
         _STEP, brake=BrakeDouble()
     )
 
-    # El HTML se lee tres veces: la primera alimenta el freno inicial, la segunda
-    # (tras la búsqueda y la estabilización) alimenta la extracción, y la tercera,
-    # tras el desplazamiento, solo alimenta la detección del freno.
-    assert page.content_calls == 1
+    # La extracción une tarjetas previas y posteriores al desplazamiento.
+    assert page.content_calls == 2
     assert [offer.linkedin_id for offer in offers] == [
         "4100000001",
         "4100000002",
     ]
+
+
+def test_collect_cards_uses_cards_loaded_after_scroll() -> None:
+    cards = (("4100000009", "Desarrollador PHP", "Empresa Prueba"),)
+
+    class LazyPage(PageDouble):
+        def content(self) -> str:
+            self.content_value = _cards_html(cards) if self.wheel_calls else ""
+            return super().content()
+
+    page = LazyPage(url=_SEARCH_URL)
+
+    offers = _search(page, sleeper=FakeSleeper()).collect_cards(
+        _STEP, brake=BrakeDouble()
+    )
+
+    assert [offer.linkedin_id for offer in offers] == ["4100000009"]
 
 
 def test_collect_offers_empty_page_advances_no_offers() -> None:
@@ -799,6 +814,51 @@ def test_collect_offers_respects_volume_budget() -> None:
     assert not result.profile_limit_reached()
     # `deduplicate_offers`; orden documento.
     assert len({offer.linkedin_id for offer in offers}) == len(offers)
+
+
+def test_collect_offers_reports_completed_searches_and_openings() -> None:
+    updates: list[tuple[str, int, int]] = []
+    page = PageDouble(content=_many_cards_html(5), url=_SEARCH_URL)
+    search = _search(
+        page, sleeper=FakeSleeper(), progress=lambda *event: updates.append(event)
+    )
+
+    search.collect_offers(
+        [_step("a"), _step("b")],
+        brake=BrakeDouble(),
+        budget=_budget(max_searches=2, max_offers_opened=3),
+        criteria=_criteria(),
+        seen_ids=frozenset(),
+    )
+
+    assert updates == [
+        ("Búsquedas", 0, 2),
+        ("Búsquedas", 1, 2),
+        ("Búsquedas", 2, 2),
+        ("Ofertas abiertas", 0, 3),
+        ("Ofertas abiertas", 1, 3),
+        ("Ofertas abiertas", 2, 3),
+        ("Ofertas abiertas", 3, 3),
+    ]
+
+
+def test_collect_offers_publishes_each_opened_offer() -> None:
+    opened: list[tuple[str | None, int]] = []
+    page = PageDouble(content=_many_cards_html(5), url=_SEARCH_URL)
+
+    _search(page, sleeper=FakeSleeper()).collect_offers(
+        [_step("a")],
+        brake=BrakeDouble(),
+        budget=_budget(max_searches=1, max_offers_opened=3),
+        criteria=_criteria(),
+        seen_ids=frozenset(),
+        on_opened=lambda offer, count: opened.append(
+            (offer.linkedin_id if offer else None, count)
+        ),
+    )
+
+    assert [count for _, count in opened] == [1, 2, 3]
+    assert all(linkedin_id is not None for linkedin_id, _ in opened)
 
 
 def test_collect_offers_deduplicates_across_pages() -> None:
@@ -1703,7 +1763,7 @@ def test_risk_and_blocked_errors_propagate_on_detail_open() -> None:
     ]
     # Una lectura para extraer las tarjetas de la búsqueda y otra para leer el
     # detalle bloqueado; el freno del detalle no necesita más HTML.
-    assert page_blocked.content_calls == 2
+    assert page_blocked.content_calls == 3
     assert budget_blocked.offers_opened == 0
 
 
@@ -2011,15 +2071,12 @@ def test_collect_cards_observa_tres_veces_con_frames_antes_y_despues_del_scroll(
         (_BENIGN_FRAME,),
         (_BENIGN_FRAME, _NEW_FRAME),
     ]
-    # La extracción usa la lectura posterior a la búsqueda, no la fresca: el
-    # contenido tras el scroll solo existe para el freno y no se lee.
+    # Conserva las tarjetas previas cuando el contenido cambia tras el scroll.
     assert [offer.linkedin_id for offer in offers] == [
         "4100000001",
         "4100000002",
     ]
-    # Orden: observación tras la carga, búsqueda, observación tras la búsqueda,
-    # scroll y observación tras el scroll; la lectura para extraer va antes del
-    # scroll.
+    # Se leen tarjetas antes y después del scroll, con observación intermedia.
     kinds = [event[0] for event in events]
     observes = [index for index, kind in enumerate(kinds) if kind == "observe"]
     wheels = [index for index, kind in enumerate(kinds) if kind == "wheel"]
@@ -2027,7 +2084,8 @@ def test_collect_cards_observa_tres_veces_con_frames_antes_y_despues_del_scroll(
     assert len(observes) == 3
     assert observes[0] < contents[0] < observes[1] < wheels[0]
     assert wheels[-1] < observes[2]
-    assert len(contents) == 1
+    assert len(contents) == 2
+    assert observes[2] < contents[1]
 
 
 def test_open_offer_frena_si_el_challenge_aparece_tras_la_lectura() -> None:

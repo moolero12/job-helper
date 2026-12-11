@@ -2,7 +2,8 @@
 
 Dominio sin entrada ni salida; solo biblioteca estándar y `job_helper.domain`.
 Las secciones se reconocen por el texto visible de sus encabezados, sin clases
-CSS de LinkedIn: la descripción va del encabezado «Descripción» al siguiente
+CSS de LinkedIn: la descripción va del encabezado «Descripción» o «Acerca del
+empleo» al siguiente
 encabezado de sección; el contacto de contratación, del encabezado «Conoce al
 equipo de contratación» al siguiente encabezado de sección. Se ignoran
 `script`, `style`, `noscript`, `aria-hidden`, `hidden`, `display:none` y
@@ -23,6 +24,7 @@ from job_helper.domain.model import DomainModel
 from job_helper.domain.text_match import contains_term, normalize
 
 _DESCRIPTION_HEADING: Final = normalize("Descripción")
+_ABOUT_JOB_HEADING: Final = normalize("Acerca del empleo")
 _HIRING_TEAM_HEADING: Final = normalize("Conoce al equipo de contratación")
 
 _WHITESPACE_RE: Final = re.compile(r"\s+")
@@ -133,7 +135,7 @@ def extract_offer_detail(html: str) -> OfferDetail:
     """Saca del HTML de detalle la descripción y el contacto de contratación.
 
     Regla pura: recibe el texto HTML, devuelve `OfferDetail`. La descripción es
-    el texto visible entre el encabezado «Descripción» y el siguiente
+    el texto visible entre «Descripción» o «Acerca del empleo» y el siguiente
     encabezado de sección; el contacto, el texto visible entre el encabezado
     «Conoce al equipo de contratación» y el siguiente. Encabezado y textos se
     comparan normalizados (`normalize`). Sin encabezado, o sin texto visible
@@ -147,7 +149,9 @@ def extract_offer_detail(html: str) -> OfferDetail:
     units = _collect_units(builder.root)
     signals, size = _trust_signals_and_size(_outside_text(units))
     return OfferDetail(
-        description=_section_text(units, _DESCRIPTION_HEADING),
+        # LinkedIn muestra «Acerca del empleo» en el detalle actual en español.
+        description=_section_text(units, _DESCRIPTION_HEADING)
+        or _section_text_near_heading(builder.root, _ABOUT_JOB_HEADING),
         hiring_contact=_section_text(units, _HIRING_TEAM_HEADING),
         company_trust_signals=signals,
         company_size=size,
@@ -308,7 +312,11 @@ def _outside_text(units: list[_Unit]) -> str:
     for unit in units:
         if unit.is_heading:
             normalized = normalize(unit.text)
-            skipping = normalized in (_DESCRIPTION_HEADING, _HIRING_TEAM_HEADING)
+            skipping = normalized in (
+                _DESCRIPTION_HEADING,
+                _ABOUT_JOB_HEADING,
+                _HIRING_TEAM_HEADING,
+            )
             if skipping:
                 continue
         elif skipping:
@@ -374,3 +382,48 @@ def _section_text(units: list[_Unit], heading: str) -> str | None:
     if not body:
         return None
     return _WHITESPACE_RE.sub(" ", " ".join(body)).strip() or None
+
+
+def _section_text_near_heading(root: _Node, heading: str) -> str | None:
+    """Lee el bloque hermano del encabezado sin arrastrar el pie de página."""
+    heading_node = _find_heading(root, heading)
+    if heading_node is None:
+        return None
+    current = heading_node
+    while current.parent is not None:
+        siblings = current.parent.children
+        index = next(i for i, sibling in enumerate(siblings) if sibling is current)
+        following = siblings[index + 1 :]
+        if following:
+            parts: list[str] = []
+            for sibling in following:
+                if isinstance(sibling, _Node) and sibling.tag in {
+                    "hr",
+                    "footer",
+                    "nav",
+                    "aside",
+                }:
+                    break
+                units = _collect_units(sibling)
+                if any(unit.is_heading for unit in units):
+                    break
+                parts.extend(unit.text for unit in units)
+            if parts:
+                return _WHITESPACE_RE.sub(" ", " ".join(parts)).strip() or None
+        current = current.parent
+    return None
+
+
+def _find_heading(node: _Node, heading: str) -> _Node | None:
+    if _is_hidden(node):
+        return None
+    if _is_heading(node):
+        text = " ".join(unit.text for unit in _collect_units(node))
+        if normalize(text) == heading:
+            return node
+    for child in node.children:
+        if isinstance(child, _Node):
+            found = _find_heading(child, heading)
+            if found is not None:
+                return found
+    return None

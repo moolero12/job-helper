@@ -27,6 +27,9 @@ DEFAULT_QDRANT_URL = "http://127.0.0.1:6334"
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMS = 1536
 COLLECTION_NAME = "job_helper_memory"
+LOCAL_EMBEDDING_MODEL = "nomic-embed-text:latest"
+LOCAL_EMBEDDING_DIMS = 768
+LOCAL_COLLECTION_NAME = "job_helper_memory_ollama_nomic"
 PROFILE_USER_ID = "job-helper-profile"
 OFFERS_USER_ID = "job-helper-offers"
 MEM0_SUBDIR = "mem0"
@@ -53,7 +56,9 @@ class AiSettings:
     base_url: str
     api_key: str = field(repr=False)
     chat_model: str = DEFAULT_CHAT_MODEL
-    embedding_model: str = field(default=EMBEDDING_MODEL, init=False)
+    embedding_model: str = EMBEDDING_MODEL
+    embedding_dims: int = EMBEDDING_DIMS
+    collection_name: str = COLLECTION_NAME
     qdrant_url: str = DEFAULT_QDRANT_URL
 
     def __post_init__(self) -> None:
@@ -79,6 +84,16 @@ class AiSettings:
         base_url = _required(env, "OPENCODE_BASE_URL")
         api_key = _required(env, "OPENCODE_API_KEY")
         chat_model = env.get("OPENCODE_CHAT_MODEL", "").strip() or DEFAULT_CHAT_MODEL
+        # Ollama usa un modelo local de 768 dimensiones y una colección separada.
+        if urlparse(base_url).netloc in {"localhost:11434", "127.0.0.1:11434"}:
+            return cls(
+                base_url=base_url,
+                api_key=api_key,
+                chat_model=chat_model,
+                embedding_model=LOCAL_EMBEDDING_MODEL,
+                embedding_dims=LOCAL_EMBEDDING_DIMS,
+                collection_name=LOCAL_COLLECTION_NAME,
+            )
         return cls(base_url=base_url, api_key=api_key, chat_model=chat_model)
 
 
@@ -321,15 +336,14 @@ def build_mem0_memory(settings: AiSettings, *, data_dir: Path) -> Memory:
             "provider": "openai",
             "config": {
                 "model": settings.embedding_model,
-                "embedding_dims": EMBEDDING_DIMS,
                 **api,
             },
         },
         "vector_store": {
             "provider": "qdrant",
             "config": {
-                "collection_name": COLLECTION_NAME,
-                "embedding_model_dims": EMBEDDING_DIMS,
+                "collection_name": settings.collection_name,
+                "embedding_model_dims": settings.embedding_dims,
                 "url": settings.qdrant_url,
             },
         },

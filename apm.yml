@@ -4,9 +4,10 @@ description: APM project for job-helper
 author: xFNighTMaRe
 targets:
   - opencode
+  - codex
 dependencies:
   apm:
-    - venturars/delivery-workflow
+    - venturars/delivery-workflow#v3.3.0
   mcp: []
 includes: auto
 scripts: {}
@@ -26,3 +27,6 @@ executables:
     venturars/delivery-workflow:
       mcp:
         eur-lex: sha256:c339cbeae6e70ffe14564d6f0cc587dd374e819b0bc542bd0c45cfaef4b71cc2
+    venturars/delivery-workflow/cycle-guard-codex:
+      hooks:
+        .apm/hooks/cycle-guard.json: sha256:97c378d6dd44d2928156dde3d5f355f57dd4543e4e8533983c5c9f6ec7ea9122

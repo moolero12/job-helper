@@ -1,6 +1,6 @@
 # job-helper
 
-job-helper es una ayuda personal para la búsqueda de empleo. Recoge ofertas de LinkedIn desde un Chrome controlado por CDP, las puntúa de forma determinista contra el perfil de la persona y le deja cada día una shortlist de hasta cinco ofertas. Guarda una memoria semántica con Mem0; sus embeddings usan la API de OpenCode en lugar del modelo local de Ollama que estaba previsto. Mem0 se llama sin inferencia: no extrae hechos ni usa el chat al guardar. La forma normal de listar las ofertas es el notebook `notebooks/daily_shortlist.ipynb`, de Jupyter. El paquete Python está en `src/job_helper/`, y las capas y sus fronteras están en `docs/ARCHITECTURE.md`.
+job-helper es una ayuda personal para la búsqueda de empleo. Recoge ofertas de LinkedIn desde un Chrome controlado por CDP, las puntúa de forma determinista contra el perfil de la persona y le deja cada día una shortlist de hasta cinco ofertas. Guarda una memoria semántica con Mem0; sus embeddings usan la API configurada o un modelo local de Ollama. Mem0 se llama sin inferencia: no extrae hechos ni usa el chat al guardar. La forma normal de listar las ofertas es el notebook `notebooks/daily_shortlist.ipynb`, de Jupyter. El paquete Python está en `src/job_helper/`, y las capas y sus fronteras están en `docs/ARCHITECTURE.md`.
 
 ## Inicio rápido
 
@@ -29,7 +29,7 @@ job-helper es una ayuda personal para la búsqueda de empleo. Recoge ofertas de 
    set -a; source .env; set +a
    ```
 
-5. Levanta el Qdrant de la memoria, que escucha en `127.0.0.1:6334`:
+5. Si usas Ollama local en `http://127.0.0.1:11434/v1`, mantenlo en marcha e instala el modelo gratuito de embeddings con `ollama pull nomic-embed-text`. La memoria usa una colección Qdrant separada de 768 dimensiones para ese modelo. Levanta el Qdrant de la memoria, que escucha en `127.0.0.1:6334`:
 
    ```bash
    docker compose -f .mem0/docker-compose.yml up -d
@@ -70,7 +70,7 @@ La recolección escribe en LinkedIn solo lo que la búsqueda necesita, y no cons
 
 `LinkedInJobSearch` abre la página base de búsqueda sin parámetros, escribe la consulta en la caja de búsqueda y pulsa Enter. Después elige la ubicación en el filtro: escribe su nombre en la caja del filtro y hace clic en la opción sugerida. El `geoId` de esa opción debe coincidir con el mapa local (Unión Europea, España, Polonia, Madrid y Madrid y alrededores); si no coincide, falla con `search.location.geo_mismatch`. La fecha se aplica por «Todos los filtros», el radio de la fecha y «Mostrar resultados»; el desplegable rápido de fecha no filtra y no se usa. Antes de contar tarjetas, espera a que desaparezca «Actualizando tu búsqueda…» y a que el contador de resultados sea estable.
 
-`extract_job_cards`, en `job_helper.domain.job_card`, extrae del HTML el id de LinkedIn, el título, la empresa y la ubicación de cada oferta; reconoce el enlace y el texto visible, no las clases CSS de LinkedIn.
+`extract_job_cards`, en `job_helper.domain.job_card`, extrae del HTML el id de LinkedIn, el título, la empresa y la ubicación de cada oferta. Reconoce tanto las tarjetas con enlace como los botones de resultados con `componentkey=job-card-component-ref-<id>` que LinkedIn muestra ahora; no depende de sus clases CSS. El recolector reúne las tarjetas visibles antes y después del desplazamiento para incluir las que cargan tarde. El detalle reconoce «Descripción» y «Acerca del empleo» como encabezados de la descripción; en este último caso limita el texto al bloque hermano para no incluir el selector de idiomas del pie de página.
 
 `extract_offer_detail`, en `job_helper.domain.offer_detail`, saca el texto visible de la descripción y de la sección «Conoce al equipo de contratación», y las señales de confianza y el tamaño de empresa. El resto del texto de la página no se devuelve.
 
@@ -84,18 +84,33 @@ El notebook `notebooks/daily_shortlist.ipynb` es la forma normal de listar las c
 uv run jupyter lab
 ```
 
-Abre `notebooks/daily_shortlist.ipynb` y ejecuta las celdas en orden, de arriba abajo. El notebook está dividido en cuatro pasos:
+Abre `notebooks/daily_shortlist.ipynb` y ejecuta las celdas en orden, de arriba abajo. El notebook está dividido en cinco pasos:
 
 1. **Preparar el entorno.** La celda comprueba que existen `profile.md` y `criteria.yaml` en la raíz; si falta alguno, lo nombra.
 2. **Primer login de LinkedIn**, solo si no hay sesión guardada. La celda llama a `bootstrap.first_login()`, que abre Chrome con el perfil dedicado, imprime un aviso y no termina hasta que cierres el navegador. Busca la ventana —puede estar detrás de Jupyter o en otro espacio—, ve a `linkedin.com`, inicia sesión y cierra Chrome por completo. Esa celda solo deja la cookie de sesión en el perfil: no borra la shortlist ni escribe datos.
-3. **Listar las ofertas.** Antes, abre Chrome con el script `open_chrome` (ver «Chrome y sesión de LinkedIn») y no lo cierres mientras usas el listado. La celda llama a `list_daily_shortlist`, de `job_helper.bootstrap`, que valida la configuración de la API de OpenCode, se conecta al Chrome abierto en un hilo propio —Jupyter tiene un loop de asyncio donde la API síncrona de Playwright no arranca— y corta la conexión al terminar, también si falla. La conexión no termina Chrome. Si LinkedIn pide verificación, detecta actividad inusual o cierra la sesión, Chrome queda abierto en la página de riesgo hasta que la persona lo cierra (ver «Freno de riesgo y log de ejecuciones»). Puede tardar varios minutos.
-4. **Ver el resultado.** La celda muestra las ofertas con sus seis subpuntuaciones, su total y sus señales de confianza, o un mensaje si ninguna supera el umbral.
+3. **Listar las ofertas.** Antes, abre Chrome con el script `open_chrome` (ver «Chrome y sesión de LinkedIn») y no lo cierres mientras usas el listado. La celda llama a `start_daily_shortlist`, que inicia `list_daily_shortlist` en segundo plano y deja el kernel libre. La barra muestra los contadores reales de búsquedas, ofertas abiertas y registros guardados en memoria, además del tiempo transcurrido. Al abrir cinco ofertas publica una lista provisional de las mejores que superan el umbral y continúa hasta el límite configurado, actualmente quince. Al terminar cierra la conexión con Chrome, sin terminar el navegador. Si LinkedIn pide verificación, detecta actividad inusual o cierra la sesión, se detiene la búsqueda y la lista provisional deja de estar disponible al consultar de nuevo el paso 4 (ver «Freno de riesgo y log de ejecuciones»).
+4. **Ver el resultado.** Ejecuta esta celda cuando la barra marque cinco ofertas abiertas. Muestra hasta cinco ofertas con sus seis subpuntuaciones, su total y sus señales de confianza. Si la búsqueda sigue, puedes repetir la celda para ver la lista actualizada. La numeración de la última lista mostrada queda fija para el paso 5 hasta que vuelvas a ejecutar el paso 4.
+5. **Preparar la candidatura**, cuando hayas elegido una oferta de la lista mostrada en el paso 4, aunque el paso 3 siga en segundo plano. La barra indica que el modelo sigue trabajando y muestra el tiempo transcurrido; no presenta un porcentaje porque el proveedor no comunica cuánto texto falta. El paso siguiente detalla cómo generar el CV y la carta.
 
 Los errores conocidos se muestran con su mensaje; los técnicos, con un texto genérico y sin trazas. La sección final «Solución de problemas» del notebook recoge la verificación de LinkedIn, la actividad inusual, la sesión cerrada, el campo obligatorio `preferences.desired_seniority` de `criteria.yaml`, los ficheros ausentes, el error técnico, `data/run-block` y los avisos de Qdrant y TensorFlow Lite.
 
 El notebook se guarda sin salidas, para que los títulos, las empresas y las URLs de las ofertas no entren en git. Ruff lo revisa y lo formatea; import-linter no lo analiza.
 
 La prueba de sesión cerrada puede dejar `data/run-block`. Mientras ese fichero exista, ninguna ejecución arranca. Para quitarlo, bórralo a mano, como se describe en «Freno de riesgo y log de ejecuciones».
+
+### CV adaptado y carta de presentación
+
+1. Guarda tu CV original como `data/cv.md` en Markdown UTF-8. Configura `OPENCODE_CHAT_MODEL` en el `.env` con el identificador de un modelo compatible con Chat Completions en tu `OPENCODE_BASE_URL`. El cliente añade `/chat/completions` a esa URL. Con Ollama local y `llama3.2`, puedes crear una variante gratuita de menor contexto con `ollama create job-helper-cv:latest -f config/Modelfile.job-helper-cv` y fijar `OPENCODE_CHAT_MODEL=job-helper-cv:latest`; 8192 tokens bastan para un CV y una oferta de tamaño similar a los probados. El cliente espera hasta diez minutos por un documento. Si cambias el `.env`, cierra y vuelve a arrancar Jupyter con `uv run --no-sync --env-file .env jupyter lab`; si cambias el código, reinicia el kernel. [Compatibilidad OpenAI de Ollama](https://github.com/ollama/ollama/blob/main/docs/api/openai-compatibility.mdx), [API de OpenCode](https://opencode.ai/docs/console/api/inference/).
+2. En el paso 5 del notebook, pon el número que muestra la oferta en el paso 4 y ejecuta con `documento = "cv"`. Abre `output/candidaturas/<id>/cv-adaptado.md` y revisa y corrige el borrador.
+3. Mantén seleccionada la misma oferta y ejecuta con `documento = "carta"`. La carta lee la versión guardada del CV adaptado y la descripción de la oferta. Para incorporar valores o prácticas descritos en la web de empleo de la empresa, copia esa información a `data/cultura-empresa.md` y activa `usar_notas_de_cultura`. Hay un ejemplo de Viewnext en `examples/cultura-empresa.md`: cópialo a `data/` solo si eliges esa oferta. Si las fuentes no describen la cultura, la carta se centra en el puesto y en ejemplos del CV.
+
+También puedes usar una oferta seleccionada a mano. Ejecuta el paso 1, guarda `data/oferta.json` en UTF-8 con los campos `title`, `company` y `description`, y activa `usar_oferta_local` en el paso 5. Esta vía funciona con el texto que copies de la oferta y prescinde de Chrome y Qdrant. Mantén el mismo fichero entre el CV y la carta.
+
+La carta queda en `output/candidaturas/<id>/carta-presentacion.md`. Volver a generar un documento reemplaza el borrador del mismo tipo para esa oferta. El CV original y los borradores quedan en carpetas ignoradas por Git. Cada generación envía a OpenCode el CV que corresponda, el título, la empresa y la descripción, más las notas si se activan al redactar la carta. Revisa los borradores antes de usarlos.
+
+### Delivery workflow
+
+`apm install --frozen` instala la versión fijada de delivery-workflow para Codex y OpenCode. `apm audit --ci` comprueba la instalación. El proyecto usa el modo simple con la rama `staging`. Los comandos del flujo que operan en GitHub leen `GITHUB_TOKEN` del `.env` local. [Guía de delivery-workflow v3.3.0](https://github.com/venturars/delivery-workflow/tree/v3.3.0#instalaci%C3%B3n)
 
 ## Shortlist diaria
 
@@ -105,7 +120,7 @@ La puntuación es determinista: no usa modelos ni azar. Seis subpuntuaciones de 
 
 Cada ejecución marca como `visto` cada oferta que devuelve la recolección, pase o no el umbral. Las ofertas `visto`, `rechazado` o `aplicado` no se vuelven a abrir ni entran en el resumen. `OfferStateStore` tiene los atajos `mark_rejected` y `mark_applied`; hoy no hay CLI ni celda del notebook que los llame.
 
-Para scripts, el punto de entrada es `build_daily_shortlist_service`, en `job_helper.bootstrap`. Recibe la página de Chrome ya abierta, las rutas y los ajustes de la API. No lee `.env` ni el entorno. Quien llama abre y cierra la sesión. El notebook no usa esta función: usa `list_daily_shortlist`, que abre y cierra Chrome por su cuenta y recibe el entorno por parámetro.
+Para scripts, el punto de entrada es `build_daily_shortlist_service`, en `job_helper.bootstrap`. Recibe la página de Chrome ya abierta, las rutas y los ajustes de la API. No lee `.env` ni el entorno. Quien llama abre y cierra la sesión. El notebook usa `start_daily_shortlist`, que ejecuta `list_daily_shortlist` en un hilo y publica copias de la shortlist tras cinco aperturas; `list_daily_shortlist` abre y cierra la conexión con Chrome y recibe el entorno por parámetro.
 
 Ejemplo para scripts. Antes, abre Chrome con el script `open_chrome`, como se describe en «Chrome y sesión de LinkedIn»:
 
@@ -132,7 +147,7 @@ finally:
     session.close()
 ```
 
-`AiSettings.from_env()` lee `OPENCODE_BASE_URL`, `OPENCODE_API_KEY` y `OPENCODE_CHAT_MODEL`. Si `OPENCODE_CHAT_MODEL` no se define, vale `opencode-go/hy4-flash`.
+`AiSettings.from_env()` lee `OPENCODE_BASE_URL`, `OPENCODE_API_KEY` y `OPENCODE_CHAT_MODEL`. Si `OPENCODE_CHAT_MODEL` no se define, vale `opencode-go/hy4-flash`. Con Ollama local en el puerto 11434, la memoria usa `nomic-embed-text:latest` y la colección `job_helper_memory_ollama_nomic`; la colección anterior de 1536 dimensiones se conserva.
 
 ## Freno de riesgo y log de ejecuciones
 
@@ -154,7 +169,7 @@ El log es `data/runs.jsonl`: una línea JSON por ejecución con las fechas en UT
 - `data/mem0/`: la configuración de Mem0. `MEM0_DIR` la fija a esta carpeta, y no a `~/.mem0/`.
 - `data/runs.jsonl` y `data/run-block`: el log de ejecuciones y el fichero de bloqueo.
 
-La API de OpenCode recibe el texto del perfil, el título y la descripción de cada oferta evaluada, para los embeddings. El chat no recibe ese texto al guardar, porque Mem0 se llama sin inferencia. El ID, la empresa, la URL y el total de encaje no se envían: se guardan como metadatos locales. El contacto de contratación (`hiring_contact`) no sale de la máquina: no entra en ningún texto enviado, en la memoria, en el estado, en los errores ni en los logs. La telemetría de Mem0 está desactivada en el código.
+El endpoint de embeddings configurado recibe el texto del perfil, el título y la descripción de cada oferta evaluada: Ollama local en el puerto 11434 o la API remota configurada. El chat no recibe ese texto al guardar, porque Mem0 se llama sin inferencia. El ID, la empresa, la URL y el total de encaje no se envían: se guardan como metadatos locales. El contacto de contratación (`hiring_contact`) no sale de la máquina: no entra en ningún texto enviado, en la memoria, en el estado, en los errores ni en los logs. La telemetría de Mem0 está desactivada en el código.
 
 Plazos: cada oferta guardada lleva en sus metadatos locales `saved_at`, la fecha de guardado en UTC. Cuando la oferta cumple 30 días, queda bloqueada: su texto original y sus metadatos siguen en Qdrant y en el historial de Mem0, sin tratamiento ordinario ni acceso desde el flujo normal, solo a efectos de conservación. El bloqueo dura 5 años desde que la oferta cumple 30 días. Cumplido ese plazo, el borrado manual suprime el vector y las filas del historial de la oferta. El plazo de 5 años es una decisión de la persona como criterio general de prescripción de acciones personales; no es un dato del repositorio. El perfil en la memoria se reemplaza en cada ejecución. El estado de las ofertas, el log y el fichero de bloqueo se conservan hasta que la persona los borra a mano. No hay borrado automático.
 

@@ -1,5 +1,9 @@
 # Evaluación de impacto en la protección de datos (DPIA)
 
+La generación de candidaturas añade un tratamiento pendiente de revisión por la persona responsable. Al elegir una oferta y ejecutar la generación, se envía al chat configurado el CV original o adaptado, el título, la empresa, la descripción y, si se aportan para la carta, las notas de cultura. Con Ollama local no hay envío remoto; con OpenCode remoto se mantiene la verificación del encargo pendiente antes de usar datos reales. Los borradores se guardan en local dentro de `output/candidaturas/` hasta su borrado manual.
+
+Las referencias siguientes al envío a OpenCode describen la configuración remota. Con Ollama local en `127.0.0.1:11434`, los embeddings del perfil y de las ofertas se generan en el equipo.
+
 Reglamento (UE) 2016/679, art. 35. Fecha: 2026-12-01 · Revisión: 2026-12-03.
 
 ## Datos del proyecto

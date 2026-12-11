@@ -166,6 +166,7 @@ class FakeOfferSource:
         seen_ids: frozenset[str],
         brake: Any,
         budget: Any,
+        on_opened: Callable[[JobOffer | None, int], None] | None = None,
     ) -> tuple[tuple[JobOffer, ...], Any]:
         self.events.append("collect")
         self.calls.append(
@@ -178,6 +179,9 @@ class FakeOfferSource:
         )
         if self.before_return is not None:
             self.before_return(brake)
+        if on_opened is not None:
+            for count, offer in enumerate(self.offers, 1):
+                on_opened(offer, count)
         return self.offers, budget
 
 
@@ -272,7 +276,11 @@ class Harness:
         if self.memory is None:
             self.memory = FakeSemanticMemory(events=self.events)
 
-    def execute(self) -> Any:
+    def execute(
+        self,
+        progress: Callable[[str, int, int], None] | None = None,
+        on_snapshot: Callable[[Any, int], None] | None = None,
+    ) -> Any:
         assert self.offers is not None
         assert self.states is not None
         assert self.memory is not None
@@ -284,6 +292,8 @@ class Harness:
             states=self.states,
             memory=self.memory,
             new_brake=brake_factory,
+            progress=progress,
+            on_snapshot=on_snapshot,
         )
         return use_case(BuildDailyShortlistCommand())
 
@@ -435,6 +445,42 @@ def test_zero_offers_gives_empty_list_and_still_writes_the_run_log() -> None:
 
     assert shortlist.offers == ()
     assert [entry.result for entry in harness.log.entries] == ["completed"]
+
+
+def test_memory_progress_counts_profile_and_each_saved_offer() -> None:
+    offers = (_offer("1"), _offer("2"))
+    harness = Harness(offers=FakeOfferSource(offers, events=[]))
+    updates: list[tuple[str, int, int]] = []
+
+    harness.execute(progress=lambda *event: updates.append(event))
+
+    assert updates == [
+        ("Guardando memoria", 0, 3),
+        ("Guardando memoria", 1, 3),
+        ("Guardando memoria", 2, 3),
+        ("Guardando memoria", 3, 3),
+    ]
+
+
+def test_preview_starts_after_five_openings_and_ranks_each_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    totals = {str(i): 30 + i * 10 for i in range(1, 7)}
+    _fixed_scores(monkeypatch, totals)
+    offers = tuple(_offer(str(i)) for i in range(1, 7))
+    harness = Harness(offers=FakeOfferSource(offers, events=[]))
+    previews: list[tuple[int, tuple[str, ...]]] = []
+
+    harness.execute(
+        on_snapshot=lambda shortlist, count: previews.append(
+            (count, tuple(offer.linkedin_id for offer in shortlist.offers))
+        )
+    )
+
+    assert previews == [
+        (5, ("5", "4")),
+        (6, ("6", "5", "4")),
+    ]
 
 
 def test_profile_memory_receives_text_and_each_scored_offer_without_contact(

@@ -12,6 +12,7 @@ def test_runtime_pins() -> None:
         line.split("==", 1) for line in data["project"]["dependencies"] if "==" in line
     )
     assert deps == {
+        "ipywidgets": "8.1.9",
         "jupyter": "1.1.1",
         "langgraph-checkpoint-sqlite": "3.1.3",
         "mem0ai": "2.2.1",

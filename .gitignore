@@ -28,3 +28,7 @@ opencode.json
 .claude/
 .codex/
 .langfuse/
+
+# Configuración local de memoria y flujo de trabajo
+/.mem0/
+/.delivery-workflow.yml
